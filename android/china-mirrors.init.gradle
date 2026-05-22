@@ -1,0 +1,45 @@
+// 项目级 Gradle 初始化脚本：为所有 Settings / Project 配置国内镜像（不修改 Flutter SDK）
+// 由 gradlew / gradlew.bat 通过 -I 自动加载
+
+def aliyunGoogle = 'https://maven.aliyun.com/repository/google'
+def aliyunCentral = 'https://maven.aliyun.com/repository/central'
+def aliyunPublic = 'https://maven.aliyun.com/repository/public'
+def aliyunGradlePlugin = 'https://maven.aliyun.com/repository/gradle-plugin'
+
+def mirrorMavenRepos = { repos ->
+    repos.withType(org.gradle.api.artifacts.repositories.MavenArtifactRepository).configureEach { repo ->
+        def url = repo.url.toString()
+        if (url.contains('repo.maven.apache.org') || url.contains('repo1.maven.org')) {
+            repo.setUrl(aliyunCentral)
+        } else if (url.contains('dl.google.com') || url.contains('maven.google.com') || url.contains('google.com/dl/android')) {
+            repo.setUrl(aliyunGoogle)
+        } else if (url.contains('plugins.gradle.org')) {
+            repo.setUrl(aliyunGradlePlugin)
+        }
+    }
+}
+
+// 仅用于解析 Gradle 插件（含 Flutter includeBuild 的 kotlin.jvm）
+gradle.beforeSettings { settings ->
+    settings.pluginManagement {
+        repositories {
+            maven { url aliyunGradlePlugin }
+            maven { url aliyunCentral }
+            maven { url aliyunPublic }
+            maven { url aliyunGoogle }
+        }
+    }
+}
+
+gradle.settingsEvaluated { settings ->
+    mirrorMavenRepos(settings.pluginManagement.repositories)
+    if (settings.dependencyResolutionManagement.repositories.size() > 0) {
+        mirrorMavenRepos(settings.dependencyResolutionManagement.repositories)
+    }
+}
+
+// 重定向各子工程（含 patrol 等 Flutter 插件）里的 google()/mavenCentral()，不新增仓库避免 PREFER_SETTINGS 冲突
+gradle.beforeProject { project ->
+    mirrorMavenRepos(project.buildscript.repositories)
+    mirrorMavenRepos(project.repositories)
+}
