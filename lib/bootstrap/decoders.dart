@@ -1,3 +1,10 @@
+import '/app/controllers/profile_controller.dart';
+import '/app/controllers/settings_controller.dart';
+import '/app/controllers/group_management_controller.dart';
+import '/app/controllers/onboarding_controller.dart';
+import '/app/controllers/mine_controller.dart';
+import '/app/controllers/history_controller.dart';
+import '/app/controllers/gate_controller.dart';
 import '/app/models/history_record.dart';
 import '/app/models/schedule.dart';
 import '/app/models/medicine.dart';
@@ -60,4 +67,18 @@ final Map<Type, dynamic> controllers = {
   MedicineController: () => MedicineController(),
 
   // ...
+
+  GateController: () => GateController(),
+
+  HistoryController: () => HistoryController(),
+
+  MineController: () => MineController(),
+
+  OnboardingController: () => OnboardingController(),
+
+  GroupManagementController: () => GroupManagementController(),
+
+  SettingsController: () => SettingsController(),
+
+  ProfileController: () => ProfileController(),
 };

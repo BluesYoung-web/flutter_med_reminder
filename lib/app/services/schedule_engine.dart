@@ -2,12 +2,12 @@ import 'dart:math' as math;
 import '/app/models/medicine.dart';
 import '/app/models/schedule.dart';
 
-class ScheduleGroup {
+class ScheduleBlueprint {
   final int groupNumber;
   final List<Medicine> medicines;
   final String scheduledTime;
 
-  ScheduleGroup({
+  ScheduleBlueprint({
     required this.groupNumber,
     required this.medicines,
     required this.scheduledTime,
@@ -15,7 +15,7 @@ class ScheduleGroup {
 }
 
 class ScheduleEngine {
-  static List<ScheduleGroup> generateDailySchedule(List<Medicine> medicines) {
+  static List<ScheduleBlueprint> generateDailySchedule(List<Medicine> medicines) {
     if (medicines.isEmpty) return [];
 
     final sorted = List<Medicine>.from(medicines)
@@ -45,7 +45,7 @@ class ScheduleEngine {
     return nonEmptyGroups.asMap().entries.map((entry) {
       final index = entry.key;
       final meds = entry.value;
-      return ScheduleGroup(
+      return ScheduleBlueprint(
         groupNumber: index + 1,
         medicines: meds,
         scheduledTime: _calculateDefaultTime(index, nonEmptyGroups.length),

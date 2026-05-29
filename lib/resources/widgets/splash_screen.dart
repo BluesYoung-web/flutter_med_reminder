@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:nylo_framework/nylo_framework.dart';
-import '/resources/widgets/logo_widget.dart';
-import 'dart:math';
 
+/// 闪屏页 — 匹配 Open Design android-splash.html
+/// 奶油米白背景 + App icon + 品牌名 + 加载动画
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
-  /// Create a new instance of the MaterialApp
   static MaterialApp app() {
     return MaterialApp(
-      home: SplashScreen(),
+      home: const SplashScreen(),
       debugShowCheckedModeBanner: false,
     );
   }
@@ -17,123 +15,74 @@ class SplashScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        color: Colors.white,
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [Logo(), Spacing.vertical(50), AnimatedLoader()],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class AnimatedLoader extends StatefulWidget {
-  final double size;
-  final Color color;
-
-  const AnimatedLoader({
-    super.key,
-    this.size = 50.0,
-    this.color = Colors.blue,
-  });
-
-  @override
-  createState() => _AnimatedLoaderState();
-}
-
-class _AnimatedLoaderState extends State<AnimatedLoader>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1500),
-    )..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return Stack(
-          alignment: Alignment.center,
+      backgroundColor: const Color(0xFFFDFCF8), // brand-spec: --bg
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _buildPulsatingCircle(),
-            _buildRotatingDots(),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildPulsatingCircle() {
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0.8, end: 1.0),
-      duration: const Duration(milliseconds: 750),
-      curve: Curves.easeInOut,
-      builder: (context, value, child) {
-        return Transform.scale(
-          scale: value,
-          child: Container(
-            width: widget.size,
-            height: widget.size,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildRotatingDots() {
-    return Transform.rotate(
-      angle: _controller.value * 2 * pi,
-      child: Stack(
-        alignment: Alignment.center,
-        children: List.generate(8, (index) {
-          final double angle = (index / 8) * 2 * pi;
-          final double offset = widget.size * 0.35;
-          return Transform(
-              transform: Matrix4.identity()
-                ..translateByDouble(
-                  offset * cos(angle),
-                  offset * sin(angle),
-                  0,
-                  1.0,
+            // App icon
+            Container(
+              width: 100,
+              height: 100,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF0D9488).withValues(alpha: 0.15),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(24),
+                child: Image.asset(
+                  'assets/app_icon/icon.png',
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D9488).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: const Icon(
+                      Icons.medication,
+                      size: 48,
+                      color: Color(0xFF0D9488),
+                    ),
+                  ),
                 ),
-            child: _buildDot(index),
-          );
-        }),
-      ),
-    );
-  }
-
-  Widget _buildDot(int index) {
-    final double dotSize = widget.size * 0.1;
-    final double scaleFactor =
-        0.5 + (1 - _controller.value + index / 8) % 1 * 0.5;
-    return Transform.scale(
-      scale: scaleFactor,
-      child: Container(
-        width: dotSize,
-        height: dotSize,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: widget.color,
+              ),
+            ),
+            const SizedBox(height: 24),
+            // 品牌名
+            const Text(
+              '康服药',
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF1C1917),
+                letterSpacing: 2,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '用心守护每一次服药',
+              style: TextStyle(
+                fontSize: 14,
+                color: const Color(0xFF1C1917).withValues(alpha: 0.5),
+              ),
+            ),
+            const SizedBox(height: 48),
+            // 加载指示器
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: const Color(0xFF0D9488).withValues(alpha: 0.6),
+              ),
+            ),
+          ],
         ),
       ),
     );

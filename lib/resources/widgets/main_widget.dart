@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '/config/app_overlay.dart';
 import '/config/localization.dart';
+import '/app/services/medicine_alarm_coordinator.dart';
 import '/resources/widgets/loader_widget.dart';
 import 'package:nylo_framework/nylo_framework.dart';
 
@@ -30,7 +32,17 @@ class Main extends StatefulWidget {
 
 class _MainState extends NyPage<Main> {
   @override
-  get init => () {};
+  get init => () {
+    AppOverlay.configure();
+    MedicineAlarmCoordinator.markUiReady();
+    MedicineAlarmCoordinator.attach(widget.navigatorKey);
+  };
+
+  @override
+  void dispose() {
+    MedicineAlarmCoordinator.detach();
+    super.dispose();
+  }
 
   /// Map of lifecycle actions
   @override
@@ -61,7 +73,11 @@ class _MainState extends NyPage<Main> {
     return NyApp.materialApp(
       navigatorKey: widget.navigatorKey,
       themeMode: widget.themeMode,
-      navigatorObservers: widget.navigatorObservers,
+      navigatorObservers: [
+        ...widget.navigatorObservers,
+        AppOverlay.observer,
+      ],
+      builder: AppOverlay.materialBuilder,
       debugShowMaterialGrid: false,
       showPerformanceOverlay: false,
       checkerboardRasterCacheImages: false,

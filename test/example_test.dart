@@ -43,14 +43,14 @@ void main() {
     nyWidgetTest('can find text in widget', (tester) async {
       await tester.pumpNyWidgetSimple(HomePage());
 
-      expect(find.text('Micro-framework for Flutter'), findsOneWidget);
+      expect(find.text('今日用药'), findsOneWidget);
     });
 
     // Test finding widgets by type
     nyWidgetTest('can find widgets by type', (tester) async {
       await tester.pumpNyWidgetSimple(HomePage());
 
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      expect(find.text('今日服药进度'), findsWidgets);
     });
 
     // Test interacting with a widget
@@ -77,7 +77,7 @@ void main() {
       build: () => HomePage(),
       expectations: (tester) async {
         expect(find.text('Documentation'), findsOneWidget);
-        expect(find.byType(FloatingActionButton), findsOneWidget);
+        expect(find.text('今日服药进度'), findsWidgets);
       },
     );
   });

@@ -1,13 +1,22 @@
-import 'dart:io';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:nylo_framework/nylo_framework.dart';
 import '/app/controllers/home_controller.dart';
 import '/app/models/medicine.dart';
+import '/app/models/schedule.dart';
 import '/app/models/schedule_group.dart';
-import '/app/services/database_service.dart';
+import '/app/services/home_dose_state_machine.dart';
+import '/app/services/home_dose_actions.dart';
+import '/app/utils/dose_time.dart';
 import '/bootstrap/extensions.dart';
+import '/config/design.dart';
 import '/resources/pages/add_medicine_page.dart';
-import '/resources/pages/medicine_list_page.dart';
+import '/resources/pages/history_page.dart';
+import '/resources/themes/app_colors.dart';
+import '/resources/widgets/od/od_confirm_dialog.dart';
+import '/resources/widgets/od/od_group_header.dart';
+import '/resources/widgets/od/od_pill_card.dart';
+import '/resources/widgets/od/od_progress_card.dart';
 
 class HomePage extends NyStatefulWidget<HomeController> {
   static RouteView path = ("/home", (_) => HomePage());
@@ -16,473 +25,89 @@ class HomePage extends NyStatefulWidget<HomeController> {
 }
 
 class _HomePageState extends NyPage<HomePage> {
+  Timer? _alarmRefreshTimer;
+
+  HomeController get controller => widget.controller;
+
   @override
   bool get stateManaged => true;
 
+  /// refreshPage 默认会 reboot（重跑 init + 闪 loading），首页改为轻量 setState。
+  @override
+  Future<void> stateUpdated(dynamic data) async {
+    if (data is Map && data['action'] == 'refresh-page') {
+      if (mounted) setState(() {});
+      return;
+    }
+    await super.stateUpdated(data);
+  }
+
   @override
   get init => () async {
-    await widget.controller.loadTodaySchedules();
-    await widget.controller.setAlarmsForPendingGroups();
+    await controller.loadNickname();
+    await controller.loadTodaySchedules();
+    await controller.setAlarmsForPendingGroups();
+    _startAlarmRefreshTimerIfNeeded();
   };
+
+  void _startAlarmRefreshTimerIfNeeded() {
+    if (_alarmRefreshTimer != null) return;
+    _alarmRefreshTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _tickAlarmRefresh(),
+    );
+  }
+
+  /// 仅在有间隔锁未到期时刷新，用于更新「可服用」时间展示。
+  void _tickAlarmRefresh() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    final hasPendingUnlock = controller.todayGroups.any(
+      (g) => g.schedules.any(
+        (s) => DoseTime.isMinuteLocked(s.intervalUnlockAt, now),
+      ),
+    );
+    if (hasPendingUnlock) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _alarmRefreshTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget view(BuildContext context) {
-    final groups = widget.controller.todayGroups;
-    final progress = widget.controller.progress;
-    final completed = widget.controller.completedCount;
-    final total = widget.controller.totalGroupCount;
+    final groups = controller.todayGroups;
+    final now = DateTime.now();
 
     return Scaffold(
       backgroundColor: context.color.general.background,
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: _buildHeader(context, completed, total, progress),
-            ),
-            if (groups.isEmpty)
-              SliverFillRemaining(
-                child: _buildEmptyState(context),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.all(16),
-                sliver: SliverList.builder(
-                  itemCount: groups.length,
-                  itemBuilder: (context, index) {
-                    final group = groups[index];
-                    final isFirstPending = _isFirstPendingGroup(group, groups);
-                    return _buildGroupCard(
-                      context,
-                      group,
-                      isActive: isFirstPending,
-                    );
-                  },
+        child: RefreshIndicator(
+          color: context.color.general.primaryAccent,
+          onRefresh: () async => controller.reloadData(),
+          child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverToBoxAdapter(child: _buildHeader(context)),
+              SliverToBoxAdapter(
+                child: OdProgressCard(
+                  taken: controller.takenMedicineCount,
+                  total: controller.totalMedicineCount,
                 ),
               ),
-          ],
-        ),
-      ),
-      bottomNavigationBar: _buildBottomNav(context),
-    );
-  }
-
-  bool _isFirstPendingGroup(ScheduleGroup group, List<ScheduleGroup> groups) {
-    for (final g in groups) {
-      if (g.isAnyPending) return g.groupNumber == group.groupNumber;
-    }
-    return false;
-  }
-
-  Widget _buildHeader(
-    BuildContext context,
-    int completed,
-    int total,
-    double progress,
-  ) {
-    final dateStr =
-        '${DateTime.now().month}月${DateTime.now().day}日 ${_weekdayName(DateTime.now().weekday)}';
-
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(dateStr).bodyMedium(
-            color: context.color.general.content.withValues(alpha: 0.5),
-          ),
-          const SizedBox(height: 4),
-          Text('今日服药').displaySmall(
-            color: context.color.general.content,
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: context.color.general.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: context.color.general.content.withValues(alpha: 0.06),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('完成进度').bodyMedium(
-                      color: context.color.general.content.withValues(alpha: 0.6),
-                    ),
-                    Text('$completed / $total 组')
-                        .titleMedium(color: context.color.general.primaryAccent),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: total == 0 ? 0 : progress,
-                    minHeight: 8,
-                    backgroundColor: context.color.general.primaryAccent
-                        .withValues(alpha: 0.1),
-                    valueColor: AlwaysStoppedAnimation(
-                      context.color.general.primaryAccent,
-                    ),
+              if (groups.isEmpty)
+                SliverFillRemaining(child: _buildEmptyState(context))
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  sliver: SliverList.builder(
+                    itemCount: groups.length,
+                    itemBuilder: (context, index) =>
+                        _buildGroupSection(context, groups[index], groups, now),
                   ),
                 ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _weekdayName(int weekday) {
-    const names = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    return names[weekday];
-  }
-
-  Widget _buildEmptyState(BuildContext context) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.medication_outlined,
-            size: 64,
-            color: context.color.general.primaryAccent.withValues(alpha: 0.3),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            '今天还没有药品安排',
-            style: TextStyle(
-              fontSize: 18,
-              color: context.color.general.content.withValues(alpha: 0.5),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '去药品列表添加药品吧',
-            style: TextStyle(
-              fontSize: 14,
-              color: context.color.general.content.withValues(alpha: 0.3),
-            ),
-          ),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            onPressed: () => routeTo(MedicineListPage.path),
-            icon: const Icon(Icons.arrow_forward),
-            label: const Text('去添加药品'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: context.color.general.primaryAccent,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGroupCard(
-    BuildContext context,
-    ScheduleGroup group, {
-    required bool isActive,
-  }) {
-    final isTaken = group.isAllTaken;
-    final timeParts = group.scheduledTime.split(':');
-    final hour = int.parse(timeParts[0]);
-    final minute = timeParts[1];
-    final displayTime = '$hour:$minute';
-    final period = hour < 12 ? '上午' : (hour < 18 ? '下午' : '晚上');
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: isTaken
-            ? context.color.general.surface
-            : isActive
-                ? context.color.general.primaryAccent.withValues(alpha: 0.06)
-                : context.color.general.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isActive
-              ? context.color.general.primaryAccent.withValues(alpha: 0.3)
-              : context.color.general.content.withValues(alpha: 0.06),
-          width: isActive ? 1.5 : 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            child: Row(
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: isTaken
-                        ? Colors.green.withValues(alpha: 0.1)
-                        : isActive
-                            ? context.color.general.primaryAccent
-                                .withValues(alpha: 0.15)
-                            : context.color.general.content
-                                .withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '$period $displayTime',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: isTaken
-                          ? Colors.green
-                          : isActive
-                              ? context.color.general.primaryAccent
-                              : context.color.general.content
-                                  .withValues(alpha: 0.4),
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                if (isTaken)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.green.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.check_circle,
-                            size: 14, color: Colors.green.shade600),
-                        const SizedBox(width: 4),
-                        Text(
-                          '已服用',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.green.shade600,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else if (!isActive)
-                  Icon(
-                    Icons.lock_outline,
-                    size: 18,
-                    color: context.color.general.content.withValues(alpha: 0.3),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          ...group.medicines.asMap().entries.map((entry) {
-            final medicine = entry.value;
-            final schedule = group.schedules.firstWhere(
-              (s) => s.medicineId == medicine.id,
-            );
-            return _buildMedicineItem(
-              context,
-              medicine,
-              schedule.isTaken,
-            );
-          }),
-          if (isActive && !isTaken)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  onPressed: () => _confirmTakeGroup(group),
-                  icon: const Icon(Icons.check, size: 20),
-                  label: const Text(
-                    '确认已服用',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: context.color.general.primaryAccent,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMedicineItem(
-    BuildContext context,
-    Medicine medicine,
-    bool isTaken,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: isTaken
-                  ? Colors.green.withValues(alpha: 0.1)
-                  : context.color.general.primaryAccent.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: medicine.imagePath != null && medicine.imagePath!.isNotEmpty
-                ? ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      File(medicine.imagePath!),
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Icon(
-                        Icons.medication,
-                        color: isTaken
-                            ? Colors.green
-                            : context.color.general.primaryAccent,
-                        size: 20,
-                      ),
-                    ),
-                  )
-                : Icon(
-                    Icons.medication,
-                    color: isTaken
-                        ? Colors.green
-                        : context.color.general.primaryAccent,
-                    size: 20,
-                  ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  medicine.name,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    decoration: isTaken ? TextDecoration.lineThrough : null,
-                    color: isTaken
-                        ? context.color.general.content.withValues(alpha: 0.4)
-                        : context.color.general.content,
-                  ),
-                ),
-                if (medicine.dosage != null)
-                  Text(
-                    medicine.dosage!,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: context.color.general.content.withValues(alpha: 0.5),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (isTaken)
-            Icon(Icons.check_circle, color: Colors.green.shade400, size: 22)
-          else
-            Icon(
-              Icons.circle_outlined,
-              color: context.color.general.content.withValues(alpha: 0.2),
-              size: 22,
-            ),
-        ],
-      ),
-    );
-  }
-
-  void _confirmTakeGroup(ScheduleGroup group) {
-    final medicineNames = group.medicines.map((m) => m.name).join('、');
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('确认服用'),
-        content: Text('确认已服用 $medicineNames？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              Navigator.pop(context);
-              await widget.controller.markGroupAsTaken(
-                group.groupNumber,
-                DatabaseService.todayDateString(),
-              );
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: context.color.general.primaryAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: const Text('确认'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBottomNav(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.color.general.surface,
-        border: Border(
-          top: BorderSide(
-            color: context.color.general.content.withValues(alpha: 0.06),
-          ),
-        ),
-      ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _buildNavItem(
-                context,
-                icon: Icons.home,
-                label: '今日',
-                isActive: true,
-                onTap: () {},
-              ),
-              _buildNavItem(
-                context,
-                icon: Icons.medication_outlined,
-                label: '药品',
-                isActive: false,
-                onTap: () => routeTo(MedicineListPage.path),
-              ),
-              _buildNavItem(
-                context,
-                icon: Icons.add_circle,
-                label: '添加',
-                isActive: false,
-                onTap: () => routeTo(AddMedicinePage.path),
-              ),
             ],
           ),
         ),
@@ -490,40 +115,322 @@ class _HomePageState extends NyPage<HomePage> {
     );
   }
 
-  Widget _buildNavItem(
+  Widget _buildHeader(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(OdSpacing.page, 16, OdSpacing.page, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  controller.greeting,
+                  style: TextStyle(
+                    fontSize: OdFontSize.caption,
+                    color: context.color.muted,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '今日用药',
+                  style: TextStyle(
+                    fontSize: OdFontSize.display,
+                    fontWeight: FontWeight.w700,
+                    color: context.color.general.content,
+                    height: 1.2,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _buildHeaderButton(
+            context,
+            icon: Icons.bar_chart_rounded,
+            onTap: () => routeTo(HistoryPage.path),
+          ),
+          const SizedBox(width: 8),
+          _buildHeaderButton(
+            context,
+            icon: Icons.add,
+            onTap: () => routeTo(AddMedicinePage.path),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderButton(
     BuildContext context, {
     required IconData icon,
-    required String label,
-    required bool isActive,
     required VoidCallback onTap,
   }) {
-    return InkWell(
+    return GestureDetector(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 24,
-              color: isActive
-                  ? context.color.general.primaryAccent
-                  : context.color.general.content.withValues(alpha: 0.4),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                color: isActive
-                    ? context.color.general.primaryAccent
-                    : context.color.general.content.withValues(alpha: 0.4),
-              ),
-            ),
-          ],
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: context.color.general.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: context.color.border, width: 1.5),
         ),
+        child: Icon(icon, size: 18, color: context.color.general.content),
+      ),
+    );
+  }
+
+  Widget _buildGroupSection(
+    BuildContext context,
+    ScheduleGroup group,
+    List<ScheduleGroup> groups,
+    DateTime now,
+  ) {
+    final unlocked = HomeDoseStateMachine.isGroupUnlocked(group, groups);
+    final isActive = HomeDoseStateMachine.activeGroupNumber(groups) == group.groupNumber;
+    final headerState = group.isAllTaken
+        ? OdGroupHeaderState.done
+        : isActive
+            ? OdGroupHeaderState.current
+            : OdGroupHeaderState.locked;
+
+    String? statusText;
+    if (group.isAllTaken) {
+      statusText = '已完成';
+    } else if (!unlocked) {
+      statusText = '等待上一组完成';
+    } else {
+      final taken = group.schedules.where((s) => s.isTaken).length;
+      if (taken > 0 && taken < group.schedules.length) {
+        statusText = '进行中';
+      } else {
+        statusText = '待服用';
+      }
+    }
+
+    final ordered = HomeDoseStateMachine.orderedSchedules(group);
+    final draggableCount = ordered
+        .where((s) =>
+            !s.isTaken &&
+            HomeDoseStateMachine.canDrag(s, group, groups, now))
+        .length;
+    final canReorder = isActive && unlocked && draggableCount >= 2;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          OdGroupHeader(
+            groupNumber: group.groupNumber,
+            state: headerState,
+            statusText: statusText,
+          ),
+          if (canReorder)
+            _buildReorderablePills(
+              context,
+              group,
+              groups,
+              now,
+              ordered,
+              showDragHandles: true,
+            )
+          else
+            ...ordered.asMap().entries.map((entry) {
+              final schedule = entry.value;
+              final medicine = controller.medicineForSchedule(schedule, group);
+              if (medicine == null) return const SizedBox.shrink();
+              return _buildPillCard(
+                context,
+                group,
+                groups,
+                medicine,
+                schedule,
+                now,
+                entry.key,
+                showDragHandle: false,
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReorderablePills(
+    BuildContext context,
+    ScheduleGroup group,
+    List<ScheduleGroup> groups,
+    DateTime now,
+    List<Schedule> ordered, {
+    required bool showDragHandles,
+  }) {
+    return ReorderableListView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      buildDefaultDragHandles: false,
+      itemCount: ordered.length,
+      onReorder: (oldIndex, newIndex) {
+        controller.reorderActiveGroup(group.groupNumber, oldIndex, newIndex);
+      },
+      itemBuilder: (context, index) {
+        final schedule = ordered[index];
+        final medicine = controller.medicineForSchedule(schedule, group);
+        if (medicine == null) {
+          return SizedBox(key: ValueKey('empty-$index'));
+        }
+        final canDrag = showDragHandles &&
+            HomeDoseStateMachine.canDrag(schedule, group, groups, now);
+        final card = _buildPillCard(
+          context,
+          group,
+          groups,
+          medicine,
+          schedule,
+          now,
+          index,
+          showDragHandle: canDrag,
+        );
+        return ReorderableDragStartListener(
+          key: ValueKey('pill-${schedule.id}'),
+          enabled: canDrag,
+          index: index,
+          child: card,
+        );
+      },
+    );
+  }
+
+  Widget _buildPillCard(
+    BuildContext context,
+    ScheduleGroup group,
+    List<ScheduleGroup> groups,
+    Medicine medicine,
+    Schedule schedule,
+    DateTime now,
+    int tintIndex, {
+    required bool showDragHandle,
+  }) {
+    final state = HomeDoseStateMachine.pillState(schedule, group, groups, now);
+    final canReset = state == PillInteractState.taken &&
+        HomeDoseStateMachine.canResetTaken(schedule, group, groups);
+
+    return OdPillCard(
+      medicine: medicine,
+      state: state,
+      iconTintIndex: tintIndex,
+      showDragHandle: showDragHandle,
+      takenTimeLabel: state == PillInteractState.taken
+          ? HomeDoseStateMachine.takenTimeLabel(schedule)
+          : null,
+      alarmLabel: state == PillInteractState.alarmLocked
+          ? HomeDoseStateMachine.alarmUnlockLabel(schedule)
+          : null,
+      onConfirm: () => _handlePillConfirm(context, schedule, group, state),
+      onReset: canReset
+          ? () => _handlePillReset(context, medicine, schedule)
+          : null,
+    );
+  }
+
+  Future<void> _handlePillConfirm(
+    BuildContext context,
+    Schedule schedule,
+    ScheduleGroup group,
+    PillInteractState state,
+  ) async {
+    if (state == PillInteractState.alarmLocked) {
+      final alarmLabel = HomeDoseStateMachine.alarmUnlockLabel(schedule);
+      final time = alarmLabel.replaceAll('⏰ ', '').replaceAll(' 可服用', '');
+      final medicine = controller.medicineForSchedule(schedule, group);
+      final confirmed = await showOdConfirmDialog(
+        title: '时间未到',
+        content:
+            '「${medicine?.name ?? '药品'}」的设定服用时间为 $time，\n距离间隔时间还未到，确认继续服药？',
+        confirmLabel: '确认服药',
+      );
+      if (confirmed != true || !mounted) return;
+      final result = await controller.markMedicineAsTaken(schedule.id!, forceEarly: true);
+      if (!mounted) return;
+      await _handleTakeResult(context, result, group.groupNumber);
+      return;
+    }
+
+    final medicine = controller.medicineForSchedule(schedule, group);
+    final confirmed = await showOdConfirmDialog(
+      title: '确认服用',
+      content: '确认已服用「${medicine?.name ?? '药品'}」？',
+      confirmLabel: '确认',
+    );
+    if (confirmed != true || !mounted) return;
+
+    final result = await controller.markMedicineAsTaken(schedule.id!);
+    if (!mounted) return;
+    await _handleTakeResult(context, result, group.groupNumber);
+  }
+
+  Future<void> _handleTakeResult(
+    BuildContext context,
+    TakeMedicineResult result,
+    int groupNumber,
+  ) async {
+    await HomeDoseActions.presentTakeResult(
+      controller,
+      result,
+      groupNumber,
+    );
+  }
+
+  Future<void> _handlePillReset(
+    BuildContext context,
+    Medicine medicine,
+    Schedule schedule,
+  ) async {
+    final confirmed = await showOdConfirmDialog(
+      title: '重置服用状态？',
+      content: '确定要将「${medicine.name}」标记为未服用吗？',
+      confirmLabel: '确认重置',
+      destructive: true,
+    );
+    if (confirmed == true) {
+      await controller.resetMedicineTaken(schedule.id!);
+    }
+  }
+
+  Widget _buildEmptyState(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Text('💊', style: TextStyle(fontSize: 64)),
+          const SizedBox(height: 20),
+          Text(
+            '暂无药品',
+            style: TextStyle(
+              fontSize: OdFontSize.title,
+              fontWeight: FontWeight.w700,
+              color: context.color.general.content,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '点击按钮添加您的第一个药品',
+            style: TextStyle(fontSize: OdFontSize.body, color: context.color.muted),
+          ),
+          const SizedBox(height: 28),
+          ElevatedButton(
+            onPressed: () => routeTo(AddMedicinePage.path),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: context.color.success,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+              elevation: 0,
+            ),
+            child: const Text('添加药品', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+          ),
+        ],
       ),
     );
   }

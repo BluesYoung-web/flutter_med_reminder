@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:nylo_framework/nylo_framework.dart';
 import 'package:path/path.dart' as path;
@@ -7,8 +8,11 @@ import 'package:path_provider/path_provider.dart';
 import '/app/controllers/medicine_controller.dart';
 import '/app/models/medicine.dart';
 import '/app/services/ocr_service.dart';
+import '/app/services/permission_service.dart';
 import '/app/services/medicine_info_extractor.dart';
 import '/bootstrap/extensions.dart';
+import '/config/design.dart';
+import '/resources/themes/app_colors.dart';
 
 class AddMedicinePage extends NyStatefulWidget<MedicineController> {
   static RouteView path = ("/add-medicine", (_) => AddMedicinePage());
@@ -24,6 +28,18 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
   String? _imagePath;
 
   Medicine? _editingMedicine;
+
+  @override
+  bool get stateManaged => true;
+
+  /// 保存药品会 refreshPage，避免 NyPage 默认 reboot 把输入框 controller dispose 掉。
+  @override
+  Future<void> stateUpdated(dynamic data) async {
+    if (data is Map && data['action'] == 'refresh-page') {
+      return;
+    }
+    await super.stateUpdated(data);
+  }
 
   @override
   get init => () async {
@@ -84,6 +100,8 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
             _buildSectionTitle(context, '每日服药次数'),
             const SizedBox(height: 8),
             _buildFrequencySelector(context),
+            const SizedBox(height: 16),
+            _buildGroupPreview(context),
             const SizedBox(height: 40),
             SizedBox(
               width: double.infinity,
@@ -93,11 +111,12 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: context.color.general.primaryAccent,
                   foregroundColor: Colors.white,
+                  elevation: 0,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                   textStyle: const TextStyle(
-                    fontSize: 18,
+                    fontSize: 17,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -115,6 +134,29 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
       onTap: _showImageSourceSheet,
       child: Column(
         children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  context.color.general.primaryAccent.withValues(alpha: 0.12),
+                  context.color.general.primaryAccent.withValues(alpha: 0.04),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: context.color.general.primaryAccent.withValues(alpha: 0.25)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.camera_alt, color: context.color.general.primaryAccent, size: 28),
+                const SizedBox(width: 12),
+                Text('拍照识别药品', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: context.color.general.primaryAccent)),
+              ],
+            ),
+          ),
           Container(
             width: 100,
             height: 100,
@@ -206,91 +248,29 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
   }
 
   void _showOcrResultDialog(ExtractedInfo info) {
-    final nameController = TextEditingController(text: info.name ?? '');
-    final dosageController = TextEditingController(text: info.dosage ?? '');
-    int frequency = info.frequency ?? 1;
-
-    showDialog(
+    showModalBottomSheet<void>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          title: const Text('识别结果'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('药品名称', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    hintText: '未识别到',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text('剂量/规格', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: dosageController,
-                  decoration: InputDecoration(
-                    hintText: '未识别到',
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text('每日次数', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: List.generate(6, (index) {
-                    final freq = index + 1;
-                    final isSelected = frequency == freq;
-                    return ChoiceChip(
-                      label: Text('$freq 次'),
-                      selected: isSelected,
-                      onSelected: (_) => setDialogState(() => frequency = freq),
-                      selectedColor: context.color.general.primaryAccent,
-                      labelStyle: TextStyle(
-                        fontSize: 13,
-                        color: isSelected ? Colors.white : null,
-                      ),
-                    );
-                  }),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                _nameController.text = nameController.text.trim();
-                _dosageController.text = dosageController.text.trim();
-                setState(() => _frequency = frequency);
-                Navigator.pop(context);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: context.color.general.primaryAccent,
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('确认回填'),
-            ),
-          ],
-        ),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => _OcrResultSheet(
+        info: info,
+        onConfirm: (name, dosage, frequency) {
+          if (!mounted) return;
+          _nameController.text = name;
+          _dosageController.text = dosage;
+          setState(() => _frequency = frequency);
+        },
       ),
     );
   }
 
   Future<void> _pickImage(ImageSource source) async {
     try {
+      final allowed = source == ImageSource.camera
+          ? await PermissionService.ensureCameraAccess(context)
+          : await PermissionService.ensurePhotosAccess(context);
+      if (!allowed) return;
+
       final XFile? picked = await _picker.pickImage(
         source: source,
         maxWidth: 800,
@@ -317,39 +297,75 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
   }
 
   Future<void> _runOcr(String imagePath) async {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(
-        child: Card(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 16),
-                Text('正在识别药品信息…'),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    if (!mounted) return;
+    SmartDialog.showLoading(msg: '正在识别药品信息…');
 
     try {
       final rawText = await OcrService.recognizeText(File(imagePath));
       final info = MedicineInfoExtractor.extract(rawText);
 
+      SmartDialog.dismiss();
       if (!mounted) return;
-      Navigator.pop(context);
       _showOcrResultDialog(info);
     } catch (e) {
+      SmartDialog.dismiss();
       if (mounted) {
-        Navigator.pop(context);
         showToastWarning(description: '识别失败: $e');
       }
     }
+  }
+
+
+  Widget _buildGroupPreview(BuildContext context) {
+    final times = _timesForFrequency(_frequency);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: context.color.general.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: context.color.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('服药组预览', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.color.general.content)),
+          const SizedBox(height: 12),
+          ...List.generate(_frequency, (i) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: context.color.general.primaryAccent.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('第${i + 1}组', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.color.general.primaryAccent)),
+                  ),
+                  const SizedBox(width: 12),
+                  Icon(Icons.access_time, size: 16, color: context.color.muted),
+                  const SizedBox(width: 4),
+                  Text(times[i], style: TextStyle(fontSize: 14, color: context.color.muted)),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  List<String> _timesForFrequency(int frequency) {
+    const startHour = 7;
+    const endHour = 21;
+    if (frequency == 1) return ['08:00'];
+    final interval = (endHour - startHour) / (frequency - 1);
+    return List.generate(frequency, (i) {
+      final hour = (startHour + i * interval).round();
+      return '${hour.toString().padLeft(2, '0')}:00';
+    });
   }
 
   Widget _buildSectionTitle(BuildContext context, String text) {
@@ -376,17 +392,17 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
         hintText: hint,
         hintStyle: TextStyle(
           fontSize: 17,
-          color: Colors.grey.shade400,
+          color: context.color.muted,
         ),
         filled: true,
-        fillColor: Colors.white,
+        fillColor: context.color.general.surface,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade200),
+          borderSide: BorderSide(color: context.color.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade200),
+          borderSide: BorderSide(color: context.color.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -415,7 +431,7 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
           selected: isSelected,
           onSelected: (_) => setState(() => _frequency = freq),
           selectedColor: context.color.general.primaryAccent,
-          backgroundColor: Colors.white,
+          backgroundColor: context.color.general.surface,
           labelStyle: TextStyle(
             fontSize: 15,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
@@ -426,7 +442,7 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
             side: BorderSide(
               color: isSelected
                   ? context.color.general.primaryAccent
-                  : Colors.grey.shade300,
+                  : context.color.border,
             ),
           ),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -450,6 +466,7 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
       _editingMedicine!.frequency = _frequency;
       _editingMedicine!.imagePath = _imagePath;
       await widget.controller.updateMedicine(_editingMedicine!);
+      if (!mounted) return;
       showToastSuccess(description: '药品已更新');
     } else {
       final medicine = Medicine(
@@ -459,9 +476,224 @@ class _AddMedicinePageState extends NyPage<AddMedicinePage> {
         imagePath: _imagePath,
       );
       await widget.controller.addMedicine(medicine);
+      if (!mounted) return;
       showToastSuccess(description: '药品已添加');
     }
 
     Navigator.pop(context);
+  }
+}
+
+class _OcrResultSheet extends StatefulWidget {
+  const _OcrResultSheet({
+    required this.info,
+    required this.onConfirm,
+  });
+
+  final ExtractedInfo info;
+  final void Function(String name, String dosage, int frequency) onConfirm;
+
+  @override
+  State<_OcrResultSheet> createState() => _OcrResultSheetState();
+}
+
+class _OcrResultSheetState extends State<_OcrResultSheet> {
+  late final TextEditingController _nameController;
+  late final TextEditingController _dosageController;
+  late int _frequency;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.info.name ?? '');
+    _dosageController = TextEditingController(text: widget.info.dosage ?? '');
+    _frequency = widget.info.frequency ?? 1;
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _dosageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Container(
+        decoration: BoxDecoration(
+          color: context.color.general.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(OdRadius.card)),
+          border: Border.all(color: context.color.border),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(OdSpacing.page, 20, OdSpacing.page, OdSpacing.page),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 16),
+                    decoration: BoxDecoration(
+                      color: context.color.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Text(
+                  '识别结果',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: OdFontSize.body,
+                    fontWeight: FontWeight.w600,
+                    color: context.color.general.content,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '请核对识别内容后确认回填',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: OdFontSize.small, color: context.color.muted),
+                ),
+                const SizedBox(height: OdSpacing.section),
+                _ocrSheetLabel(context, '药品名称'),
+                const SizedBox(height: 6),
+                _ocrSheetField(context, controller: _nameController, hint: '未识别到'),
+                const SizedBox(height: OdSpacing.section),
+                _ocrSheetLabel(context, '剂量/规格'),
+                const SizedBox(height: 6),
+                _ocrSheetField(context, controller: _dosageController, hint: '未识别到'),
+                const SizedBox(height: OdSpacing.section),
+                _ocrSheetLabel(context, '每日次数'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: List.generate(6, (index) {
+                    final freq = index + 1;
+                    final isSelected = _frequency == freq;
+                    return ChoiceChip(
+                      label: Text('$freq 次'),
+                      selected: isSelected,
+                      onSelected: (_) => setState(() => _frequency = freq),
+                      selectedColor: context.color.general.primaryAccent,
+                      backgroundColor: context.color.general.surface,
+                      labelStyle: TextStyle(
+                        fontSize: OdFontSize.small,
+                        fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                        color: isSelected ? Colors.white : context.color.general.content,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(OdRadius.button),
+                        side: BorderSide(
+                          color: isSelected
+                              ? context.color.general.primaryAccent
+                              : context.color.border,
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: context.color.general.primaryAccent,
+                          side: BorderSide(color: context.color.border),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(OdRadius.button),
+                          ),
+                        ),
+                        child: const Text(
+                          '取消',
+                          style: TextStyle(fontSize: OdFontSize.body, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: () {
+                          widget.onConfirm(
+                            _nameController.text.trim(),
+                            _dosageController.text.trim(),
+                            _frequency,
+                          );
+                          Navigator.pop(context);
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: context.color.general.primaryAccent,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(OdRadius.button),
+                          ),
+                        ),
+                        child: const Text(
+                          '确认回填',
+                          style: TextStyle(fontSize: OdFontSize.body, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _ocrSheetLabel(BuildContext context, String text) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: OdFontSize.caption,
+        fontWeight: FontWeight.w600,
+        color: context.color.general.content.withValues(alpha: 0.7),
+      ),
+    );
+  }
+
+  Widget _ocrSheetField(
+    BuildContext context, {
+    required TextEditingController controller,
+    required String hint,
+  }) {
+    return TextField(
+      controller: controller,
+      style: const TextStyle(fontSize: OdFontSize.body),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(fontSize: OdFontSize.body, color: context.color.muted),
+        filled: true,
+        fillColor: context.color.general.surface,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(OdRadius.button),
+          borderSide: BorderSide(color: context.color.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(OdRadius.button),
+          borderSide: BorderSide(color: context.color.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(OdRadius.button),
+          borderSide: BorderSide(color: context.color.general.primaryAccent, width: 2),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      ),
+    );
   }
 }

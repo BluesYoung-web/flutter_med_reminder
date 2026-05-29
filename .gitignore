@@ -64,3 +64,6 @@ CLAUDE.md
 
 # backup
 .backup/
+
+# sqlite3 预编译库（make install 自动下载，勿提交二进制）
+tools/sqlite3_native/

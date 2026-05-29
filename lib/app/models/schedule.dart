@@ -10,6 +10,8 @@ class Schedule extends Model {
   String date = '';
   String status = 'pending';
   int? takenAt;
+  int? intervalUnlockAt;
+  int sortOrder = 0;
 
   Schedule({
     this.id,
@@ -19,6 +21,8 @@ class Schedule extends Model {
     this.date = '',
     this.status = 'pending',
     this.takenAt,
+    this.intervalUnlockAt,
+    this.sortOrder = 0,
   }) : super(key: key);
 
   bool get isPending => status == 'pending';
@@ -33,6 +37,8 @@ class Schedule extends Model {
     date = data['date'];
     status = data['status'] ?? 'pending';
     takenAt = data['taken_at'];
+    intervalUnlockAt = data['interval_unlock_at'];
+    sortOrder = data['sort_order'] ?? 0;
   }
 
   @override
@@ -45,6 +51,8 @@ class Schedule extends Model {
       'date': date,
       'status': status,
       'taken_at': takenAt,
+      'interval_unlock_at': intervalUnlockAt,
+      'sort_order': sortOrder,
     };
   }
 }

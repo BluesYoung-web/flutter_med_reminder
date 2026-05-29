@@ -5,6 +5,12 @@ export FLUTTER_STORAGE_BASE_URL ?= https://storage.flutter-io.cn
 # android 产物架构
 ANDROID_ABI := android-arm64
 
+# sqlite3 预编译库（sqflite_common_ffi 间接依赖，默认从 GitHub 下载）
+SQLITE3_RELEASE := sqlite3-3.3.2
+SQLITE3_NATIVE_DIR := tools/sqlite3_native
+# 国内 GitHub 加速镜像（无官方 sqlite3 镜像，仅加速 GitHub release 下载）
+GHPROXY := https://ghproxy.net/
+
 # 要修改的应用名称
 APP_NAME := 吃药小助手
 
@@ -15,13 +21,31 @@ APP_PACKAGE_NAME := com.bluesyoung.chiyaoxiaozhushou
 ICON_SOURCE := assets/app_icon/icon.png
 LOGO_DEST := assets/images/logo.png
 
-install:
+install: download-sqlite3
 	@fvm flutter pub get
+
+# 下载 sqlite3 预编译库到本地，避免构建时访问 GitHub 超时
+download-sqlite3:
+	@mkdir -p $(SQLITE3_NATIVE_DIR)
+	@echo "→ sqlite3 Android arm64"
+	@test -f $(SQLITE3_NATIVE_DIR)/libsqlite3.arm64.android.so || \
+		curl -L --fail --connect-timeout 15 --retry 3 -o $(SQLITE3_NATIVE_DIR)/libsqlite3.arm64.android.so \
+		"$(GHPROXY)https://github.com/simolus3/sqlite3.dart/releases/download/$(SQLITE3_RELEASE)/libsqlite3.arm64.android.so"
+	@echo "→ sqlite3 macOS arm64 (本地测试用)"
+	@test -f $(SQLITE3_NATIVE_DIR)/libsqlite3.arm64.macos.dylib || \
+		curl -L --fail --connect-timeout 15 --retry 3 -o $(SQLITE3_NATIVE_DIR)/libsqlite3.arm64.macos.dylib \
+		"$(GHPROXY)https://github.com/simolus3/sqlite3.dart/releases/download/$(SQLITE3_RELEASE)/libsqlite3.arm64.macos.dylib"
 
 clean:
 	@fvm flutter clean || true
 
 reinstall: clean install
+
+.PHONY: test download-sqlite3 install
+
+# 运行全部测试（跳过 pub get，依赖已通过 make install 安装）
+test:
+	@.fvm/flutter_sdk/bin/flutter test --no-pub test/models/ test/services/ test/controllers/ test/resources/
 
 # 编译 Android App Bundle
 build-android:
